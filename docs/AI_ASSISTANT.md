@@ -29,7 +29,7 @@ advice. It cannot read PLACA records.
 
    | Variable | Default | Meaning |
    | --- | --- | --- |
-   | `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model id |
+   | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model id |
    | `GEMINI_API_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta` | Provider base URL |
    | `GEMINI_TIMEOUT_MS` | `30000` | Provider timeout |
    | `AI_MAX_HISTORY_MESSAGES` | `12` | Prior turns sent as context for signed-in chats |

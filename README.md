@@ -147,7 +147,7 @@ Setup:
    ```bash
    GEMINI_API_KEY=your-server-side-key
    # Optional overrides:
-   GEMINI_MODEL=gemini-2.5-flash
+   GEMINI_MODEL=gemini-3.5-flash-lite
    GEMINI_TIMEOUT_MS=30000
    ```
 

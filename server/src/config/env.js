@@ -91,7 +91,7 @@ const envSchema = z.object({
   // never sent to the browser. The feature reports a clear setup error when it
   // is absent; the rest of the platform keeps working.
   GEMINI_API_KEY: z.string().trim().optional(),
-  GEMINI_MODEL: z.string().trim().default('gemini-2.5-flash'),
+  GEMINI_MODEL: z.string().trim().default('gemini-3.5-flash-lite'),
   GEMINI_API_BASE_URL: z
     .string()
     .url()
