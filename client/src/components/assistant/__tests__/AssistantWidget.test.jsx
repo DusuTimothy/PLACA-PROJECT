@@ -109,10 +109,15 @@ describe('AssistantWidget', () => {
           content: 'Published results are counts only.',
         },
       ],
+      navigation: [{ path: '/#results', label: 'Published results' }],
     });
 
     expect(await screen.findByText('Published results are counts only.')).toBeInTheDocument();
     expect(screen.getByText(/AI-generated. Check important details/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Published results' })).toHaveAttribute(
+      'href',
+      '/#results'
+    );
     expect(sendAssistantMessage).not.toHaveBeenCalled();
   });
 
@@ -136,9 +141,10 @@ describe('AssistantWidget', () => {
           {
             id: 'm2',
             role: 'assistant',
-            content: 'Open the Reports page to start a report.',
+            content: 'Open the Reports page (/reports) to start a report.',
           },
         ],
+        navigation: [{ path: '/reports', label: 'Reports' }],
       })
       .mockResolvedValueOnce({
         conversation: {
@@ -161,7 +167,8 @@ describe('AssistantWidget', () => {
     await user.type(screen.getByLabelText('Message the assistant'), 'How do I report?');
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
-    expect(await screen.findByText('Open the Reports page to start a report.')).toBeInTheDocument();
+    expect(await screen.findByText('Open the Reports page (/reports) to start a report.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/reports');
     expect(sendAssistantMessage).toHaveBeenNthCalledWith(1, {
       message: 'How do I report?',
       language: 'en',
@@ -176,6 +183,44 @@ describe('AssistantWidget', () => {
       conversation_id: 'conversation-1',
       message: 'And then?',
       language: 'en',
+    });
+  });
+
+  it('sends the current path for a signed-in user so navigation help can use it', async () => {
+    auth.user = {
+      id: 'user-1',
+      role: 'partner_staff',
+      language: 'en',
+      must_change_password: false,
+    };
+    sendAssistantMessage.mockResolvedValueOnce({
+      conversation: { id: 'conversation-1', title: 'Where am I?', language: 'en' },
+      messages: [
+        { id: 'm1', role: 'user', content: 'Where am I?' },
+        { id: 'm2', role: 'assistant', content: 'You are on Reports (/reports).' },
+      ],
+      navigation: [{ path: '/reports', label: 'Reports' }],
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/reports']}>
+        <I18nextProvider i18n={i18n}>
+          <AssistantWidget />
+        </I18nextProvider>
+      </MemoryRouter>
+    );
+    await user.click(screen.getByRole('button', { name: 'Open PLACA assistant' }));
+    await user.type(screen.getByLabelText('Message the assistant'), 'Where am I?');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(
+      await screen.findByText('You are on Reports (/reports).')
+    ).toBeInTheDocument();
+    expect(sendAssistantMessage).toHaveBeenCalledWith({
+      message: 'Where am I?',
+      language: 'en',
+      current_path: '/reports',
     });
   });
 

@@ -128,6 +128,7 @@ describe('AssistantPage', () => {
     expect(sendAssistantMessage).toHaveBeenCalledWith({
       message: 'How do I report?',
       language: 'en',
+      current_path: '/assistant',
     });
 
     resolveSend({

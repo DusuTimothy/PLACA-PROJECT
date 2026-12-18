@@ -891,6 +891,7 @@
     "widgetRetry": "Try again",
     "widgetInputLabel": "Message the assistant",
     "widgetSignIn": "Sign in to save chats",
-    "widgetFullPage": "Open full assistant"
+    "widgetFullPage": "Open full assistant",
+    "suggestedPages": "Suggested pages"
   }
 }

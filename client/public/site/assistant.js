@@ -304,6 +304,20 @@
     refs.input.focus();
   }
 
+  function safePublicLinks(navigation) {
+    if (!Array.isArray(navigation)) return [];
+    return navigation.filter(function (link) {
+      if (!link || typeof link.path !== 'string' || typeof link.label !== 'string') {
+        return false;
+      }
+      return (
+        (link.path.indexOf('/#') === 0 || link.path.indexOf('#') === 0) &&
+        link.path.length > 1 &&
+        !/[\s"'<>]/.test(link.path)
+      );
+    });
+  }
+
   function renderMessages() {
     if (!refs.messagesBox) return;
     refs.messagesBox.textContent = '';
@@ -330,6 +344,25 @@
       );
       item.appendChild(make('p', 'placa-assistant-body', message.content));
       if (!isUser) {
+        var links = safePublicLinks(message.links);
+        if (links.length) {
+          var suggestions = make('div', 'placa-assistant-suggestions');
+          suggestions.appendChild(
+            make(
+              'p',
+              'placa-assistant-suggestions-label',
+              t('assistant.suggestedPages')
+            )
+          );
+          var linkList = make('div', 'placa-assistant-suggestion-list');
+          links.forEach(function (link) {
+            var anchor = make('a', 'placa-assistant-suggestion', link.label);
+            anchor.href = link.path;
+            linkList.appendChild(anchor);
+          });
+          suggestions.appendChild(linkList);
+          item.appendChild(suggestions);
+        }
         item.appendChild(
           make('p', 'placa-assistant-generated', t('assistant.generatedNotice'))
         );
@@ -419,7 +452,15 @@
         data.data.messages[0].content;
 
       if (!reply) throw { code: 'AI_UNAVAILABLE' };
-      state.messages.push({ role: 'assistant', content: reply });
+      var navigation =
+        data && data.data && Array.isArray(data.data.navigation)
+          ? safePublicLinks(data.data.navigation)
+          : [];
+      state.messages.push({
+        role: 'assistant',
+        content: reply,
+        links: navigation
+      });
       renderMessages();
       setStatus('', false);
     } catch (error) {

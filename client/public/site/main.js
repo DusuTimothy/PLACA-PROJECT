@@ -49,6 +49,7 @@
     'assistant.widgetSignIn': 'Sign in to save chats',
     'assistant.charactersLeft': '{{count}} characters left',
     'assistant.generatedNotice': 'AI-generated. Check important details before acting on them.',
+    'assistant.suggestedPages': 'Suggested pages',
     'assistant.errorNotConfigured':
       'The assistant is not set up yet. Ask a PLACA administrator to add the Gemini API key.',
     'assistant.errorUnavailable':
@@ -254,6 +255,7 @@
     'assistant.charactersLeft': 'Sauran haruffa {{count}}',
     'assistant.generatedNotice':
       'AI ce ta samar. Tabbatar da muhimman bayanai kafin yin aiki da su.',
+    'assistant.suggestedPages': 'Shafukan da aka ba da shawara',
     'assistant.errorNotConfigured':
       'Ba a saita mataimakin ba tukuna. Ka ce wa mai gudanarwa na PLACA ya ƙara mabuɗin Gemini API.',
     'assistant.errorUnavailable':

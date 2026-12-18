@@ -36,6 +36,10 @@ jest.mock('../../models', () => ({
 
 const axios = require('axios');
 const env = require('../../config/env');
+const {
+  buildAccountNavigation,
+  buildPublicNavigation,
+} = require('../../config/assistantNavigation');
 const { ChatConversation, ChatMessage, sequelize } = require('../../models');
 const service = require('../assistantService');
 
@@ -257,5 +261,154 @@ describe('assistant service', () => {
     ).rejects.toMatchObject({ code: 'AI_NOT_CONFIGURED', statusCode: 503 });
     expect(axios.post).not.toHaveBeenCalled();
     expect(ChatConversation.create).not.toHaveBeenCalled();
+  });
+
+  test('includes only role-filtered navigation in a signed-in prompt', () => {
+    const partnerNav = buildAccountNavigation('partner_staff', 'en');
+    const payload = service.buildGeminiPayload({
+      history: [],
+      message: 'How do I submit a report?',
+      language: 'en',
+      navigation: partnerNav,
+      currentPath: '/dashboard',
+    });
+    const prompt = payload.systemInstruction.parts[0].text;
+
+    expect(prompt).toContain('Allowed navigation entries for this user');
+    expect(prompt).toContain('Reports (/reports)');
+    expect(prompt).toContain('currently on the Dashboard page (/dashboard)');
+    expect(prompt).not.toContain('/audit-logs');
+    expect(prompt).not.toContain('/users');
+    expect(prompt).not.toContain('/guide-editor');
+
+    const adminPayload = service.buildGeminiPayload({
+      history: [],
+      message: 'Where are the audit logs?',
+      language: 'en',
+      navigation: buildAccountNavigation('admin', 'en'),
+      currentPath: '/reports',
+    });
+    const adminPrompt = adminPayload.systemInstruction.parts[0].text;
+    expect(adminPrompt).toContain('Audit logs (/audit-logs)');
+    expect(adminPrompt).not.toContain('Reports (/reports)');
+    expect(adminPrompt).not.toContain('currently on');
+  });
+
+  test('keeps the public prompt free of staff dashboards and internal routes', () => {
+    const payload = service.buildGeminiPayload({
+      history: [],
+      message: 'Where can I see results?',
+      language: 'en',
+      audience: 'public',
+      navigation: buildPublicNavigation('en'),
+    });
+    const prompt = payload.systemInstruction.parts[0].text;
+
+    expect(prompt).toContain('Published results (/#results)');
+    expect(prompt).toContain('How reporting works (/#how-reporting-works)');
+    expect(prompt).not.toContain('/dashboard');
+    expect(prompt).not.toContain('/reports');
+    expect(prompt).not.toContain('/audit-logs');
+    expect(prompt).not.toContain('/users');
+    expect(prompt).not.toContain('/app/login');
+  });
+
+  test('returns only allowed page links and strips disallowed paths from a reply', async () => {
+    axios.post.mockResolvedValue(
+      candidate(
+        'Open Reports (/reports) to submit your report. The admin page /audit-logs and /users are not available to this account.'
+      )
+    );
+
+    const result = await service.sendMessage(
+      { id: 'user-1', role: 'partner_staff', language: 'en' },
+      { message: 'How do I report?', language: 'en', current_path: '/dashboard' }
+    );
+
+    expect(result.messages[1].content).toContain('/reports');
+    expect(result.messages[1].content).not.toContain('/audit-logs');
+    expect(result.messages[1].content).not.toContain('/users');
+    expect(result.navigation).toEqual([{ path: '/reports', label: 'Reports' }]);
+    expect(ChatMessage.create).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        role: 'assistant',
+        content: expect.not.stringContaining('/audit-logs'),
+      }),
+      expect.any(Object)
+    );
+  });
+
+  test('strips staff dashboard paths from a public reply even if the model invents them', async () => {
+    axios.post.mockResolvedValue(
+      candidate(
+        'See Published results (/#results). Staff dashboards like /dashboard, /reports and /app/audit-logs are private.'
+      )
+    );
+
+    const result = await service.sendPublicMessage({
+      message: 'Show me the staff dashboard',
+      language: 'en',
+      history: [],
+    });
+
+    expect(result.messages[0].content).toContain('/#results');
+    expect(result.messages[0].content).not.toContain('/dashboard');
+    expect(result.messages[0].content).not.toContain('/reports');
+    expect(result.messages[0].content).not.toContain('/app');
+    expect(result.navigation).toEqual([
+      { path: '/#results', label: 'Published results' },
+    ]);
+  });
+
+  test('filters navigation links when the model only mentions a forbidden path', () => {
+    const filtered = service.filterReplyNavigation({
+      text: 'Open /audit-logs to see everything.',
+      audience: 'account',
+      navigation: buildAccountNavigation('partner_staff', 'en'),
+    });
+
+    expect(filtered.text).not.toContain('/audit-logs');
+    expect(filtered.navigation).toEqual([]);
+  });
+
+  test('strips invented internal paths from both public and account replies', () => {
+    const publicReply = service.filterReplyNavigation({
+      text: 'Try /backoffice or /app/login. See /#results for published counts.',
+      audience: 'public',
+      navigation: buildPublicNavigation('en'),
+    });
+    expect(publicReply.text).not.toContain('/backoffice');
+    expect(publicReply.text).not.toContain('/app/login');
+    expect(publicReply.text).toContain('/#results');
+    expect(publicReply.navigation).toEqual([
+      { path: '/#results', label: 'Published results' },
+    ]);
+
+    const accountReply = service.filterReplyNavigation({
+      text: 'For HIV/AIDS and/or reporting, open /reports/123 or /secret-tools. Use /reports for reporting.',
+      audience: 'account',
+      navigation: buildAccountNavigation('partner_staff', 'en'),
+    });
+    expect(accountReply.text).not.toContain('/reports/123');
+    expect(accountReply.text).not.toContain('/secret-tools');
+    expect(accountReply.text).toContain('/reports');
+    expect(accountReply.text).toContain('HIV/AIDS');
+    expect(accountReply.text).toContain('and/or');
+    expect(accountReply.navigation).toEqual([{ path: '/reports', label: 'Reports' }]);
+  });
+
+  test('does not trust a tampered current_path hint', async () => {
+    axios.post.mockResolvedValue(candidate('The Help page is available.'));
+
+    await service.sendMessage(
+      { id: 'user-1', role: 'partner_staff', language: 'en' },
+      { message: 'Where am I?', language: 'en', current_path: '/audit-logs' }
+    );
+
+    const [, payload] = axios.post.mock.calls[0];
+    const prompt = payload.systemInstruction.parts[0].text;
+    expect(prompt).not.toContain('/audit-logs');
+    expect(prompt).not.toContain('currently on');
   });
 });

@@ -64,14 +64,36 @@ The production preflight prints a warning in that case.
 - When a user signs out or a different user signs in, the widget clears the
   previous conversation from memory.
 
+## Navigation help and role boundaries
+
+- The server owns the navigation catalog in
+  `server/src/config/assistantNavigation.js`. It mirrors the role rules in
+  `client/src/components/ProtectedRoute.jsx` and
+  `client/src/components/layout/AppShell.jsx`.
+- Signed-in chat receives only the pages allowed for the authenticated user's
+  role. The raw role name is not sent to Gemini; the server filters the list
+  first, and the widget/page can send an optional `current_path` hint so the
+  assistant can explain the current page. The server validates that hint against
+  the user's allowed list.
+- Public chat receives only public landing-page sections (for example
+  `/#results` and `/#how-reporting-works`). It never receives staff dashboard or
+  internal routes.
+- Replies are filtered again on the server before they are returned: any known
+  internal path not allowed for that caller is removed, and the response's
+  `navigation` links are built only from the server-filtered catalog.
+- The clients render those validated suggestions as links (React Router links
+  for signed-in users, hash anchors for public visitors) and ignore any unsafe
+  path shape. Navigation help is guidance only; the existing route guards and
+  API authorization remain the real access control.
+
 ## Privacy boundary
 
 - The API key is read only by the server (`server/src/config/env.js`) and is
   sent to Google in the `x-goog-api-key` header.
-- The Gemini request contains a fixed server-side system instruction plus
-  conversation text. It does **not** contain the user's name, email, phone,
-  role, organization, LGA, session token, or any report, workplan, funding,
-  support, document or notification record.
+- The Gemini request contains a fixed server-side system instruction, the
+  role-filtered navigation list and conversation text. It does **not** contain
+  the user's name, email, phone, organization, LGA, session token, or any
+  report, workplan, funding, support, document or notification record.
 - Signed-in history is rebuilt from the server's own `chat_messages` rows. The
   browser cannot submit fake prior turns or arbitrary platform data.
 - Public chat is stateless: the browser may send at most six recent turns, each
@@ -98,7 +120,9 @@ The production preflight prints a warning in that case.
 
 The signed-in routes require an account with a changed password. `POST
 /api/assistant/chat` has a separate per-account rate limit. Signed-in input is
-validated with Zod (1–2000 characters, optional conversation id, `en` or `ha`).
+validated with Zod (1–2000 characters, optional conversation id, optional
+`current_path` hint, `en` or `ha`). Both chat endpoints return a `navigation`
+array of `{ path, label }` suggestions built from the caller's allowed catalog.
 
 The public route needs no session and has no access to user or programme
 tables. It accepts 1–1000 characters, an optional `en`/`ha` language, and at

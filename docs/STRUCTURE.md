@@ -164,10 +164,11 @@ data.
   readable by every signed-in account, but `/api/organizations`,
   `/api/workplans`, `/api/reports`, `/api/support-requests`, `/api/equipment`,
   `/api/funding` and `/api/programmes` stay closed to `admin`.
-- The AI assistant is available to every signed-in account, including admin,
-  because it receives only the user's own conversation text and a fixed public
-  system instruction. Conversations are owner-scoped and excluded from the audit
-  log. See [AI_ASSISTANT.md](AI_ASSISTANT.md).
+- The AI assistant is available to every signed-in account, including admin.
+  It receives only the user's own conversation text, a fixed system instruction
+  and the server-filtered navigation entries allowed for that role; public chat
+  receives only public website sections. Conversations are owner-scoped and
+  excluded from the audit log. See [AI_ASSISTANT.md](AI_ASSISTANT.md).
 - `20260101000400-phase-5-offline-and-resources.js` adds
   `support_requests.client_uuid`, the Phase 5 tables and their indexes.
 - `20260101000500-create-assistant-chat.js` adds `chat_conversations` and

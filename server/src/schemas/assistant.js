@@ -41,6 +41,8 @@ const sendMessage = z.object({
     conversation_id: optionalUuid,
     message,
     language: language.optional(),
+    // UI hint only. The service validates it against the role-filtered menu.
+    current_path: z.string().trim().max(200).optional(),
   }),
   query: emptyQuery,
   params: emptyParams,

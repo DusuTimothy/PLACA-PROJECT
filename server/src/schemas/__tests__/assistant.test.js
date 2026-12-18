@@ -34,6 +34,40 @@ describe('assistant schemas', () => {
     }
   });
 
+  test('accepts a bounded current page hint and rejects an over-long one', () => {
+    const valid = sendMessage.safeParse({
+      body: { message: 'Where am I?', current_path: '  /reports  ' },
+      query: {},
+      params: {},
+    });
+    expect(valid.success).toBe(true);
+    expect(valid.data.body.current_path).toBe('/reports');
+
+    const tooLong = sendMessage.safeParse({
+      body: { message: 'Where am I?', current_path: `/${'x'.repeat(200)}` },
+      query: {},
+      params: {},
+    });
+    expect(tooLong.success).toBe(false);
+  });
+
+  test('drops identity or role fields sent to the public endpoint', () => {
+    const result = publicSendMessage.safeParse({
+      body: {
+        message: 'Hello',
+        role: 'admin',
+        user_id: 'user-1',
+        email: 'private@example.org',
+      },
+      query: {},
+      params: {},
+    });
+    expect(result.success).toBe(true);
+    expect(result.data.body).not.toHaveProperty('role');
+    expect(result.data.body).not.toHaveProperty('user_id');
+    expect(result.data.body).not.toHaveProperty('email');
+  });
+
   test('rejects an invalid conversation id or language', () => {
     expect(
       sendMessage.safeParse({

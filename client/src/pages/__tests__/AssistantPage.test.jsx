@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import AssistantPage from '../AssistantPage';
@@ -114,6 +114,7 @@ describe('AssistantPage', () => {
     expect(sendAssistantMessage).toHaveBeenCalledWith({
       message: 'How do I report?',
       language: 'en',
+      current_path: '/assistant',
     });
 
     resolveSend({
@@ -133,13 +134,19 @@ describe('AssistantPage', () => {
         {
           id: 'm2',
           role: 'assistant',
-          content: 'Open the Reports page.',
+          content: 'Open the Reports page (/reports).',
           created_at: '2026-01-01T10:01:00.000Z',
         },
       ],
+      navigation: [{ path: '/reports', label: 'Reports' }],
     });
 
-    expect(await screen.findByText('Open the Reports page.')).toBeInTheDocument();
+    expect(await screen.findByText('Open the Reports page (/reports).')).toBeInTheDocument();
+    const suggestions = screen.getByText('Suggested pages').parentElement;
+    expect(within(suggestions).getByRole('link', { name: 'Reports' })).toHaveAttribute(
+      'href',
+      '/reports'
+    );
     expect(screen.getByText(/AI-generated\. Check important details/i)).toBeInTheDocument();
   });
 
@@ -190,8 +197,10 @@ describe('AssistantPage', () => {
       'true'
     );
 
-    recognitions[0].onresult({
-      results: [[{ transcript: 'How do I submit a report?' }]],
+    act(() => {
+      recognitions[0].onresult({
+        results: [[{ transcript: 'How do I submit a report?' }]],
+      });
     });
 
     expect(screen.getByLabelText('Your message')).toHaveValue('How do I submit a report?');

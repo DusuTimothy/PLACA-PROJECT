@@ -38,6 +38,7 @@ const strings = {
   'assistant.you': 'You',
   'assistant.assistantName': 'PLACA assistant',
   'assistant.generatedNotice': 'AI-generated. Check important details.',
+  'assistant.suggestedPages': 'Suggested pages',
   'assistant.errorNotConfigured':
     'The assistant is not set up yet. Ask a PLACA administrator to add the Gemini API key.',
   'assistant.errorUnavailable': 'The assistant is unavailable right now.',
@@ -131,6 +132,36 @@ describe('public landing-page assistant widget', () => {
     });
     expect(sendButton).toHaveTextContent('Send');
     expect(sendButton).toBeDisabled();
+  });
+
+  it('renders only safe public section links from the reply', async () => {
+    fetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: {
+          messages: [
+            { role: 'assistant', content: 'See Published results (/#results).' },
+          ],
+          navigation: [
+            { path: '/#results', label: 'Published results' },
+            { path: '/dashboard', label: 'Dashboard' },
+          ],
+        },
+      }),
+    });
+    loadWidget();
+
+    document.getElementById('placa-assistant-launcher').click();
+    submit('Where are the results?');
+
+    const link = await waitFor(() => {
+      const found = document.querySelector('.placa-assistant-suggestion');
+      expect(found).not.toBeNull();
+      return found;
+    });
+    expect(link.textContent).toBe('Published results');
+    expect(link.getAttribute('href')).toBe('/#results');
+    expect(document.querySelectorAll('.placa-assistant-suggestion')).toHaveLength(1);
   });
 
   it('shows an explicit setup error and offers a retry', async () => {

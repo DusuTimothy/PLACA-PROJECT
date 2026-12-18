@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -25,8 +25,28 @@ function ChatIcon() {
   );
 }
 
-function WidgetMessage({ message, t }) {
+function safeNavigationLinks(navigation, isAccount) {
+  if (!Array.isArray(navigation)) return [];
+  return navigation.filter((link) => {
+    if (!link || typeof link.path !== 'string' || typeof link.label !== 'string') return false;
+    if (isAccount) return link.path.startsWith('/') && !link.path.startsWith('//');
+    return link.path.startsWith('/#') || link.path.startsWith('#');
+  });
+}
+
+function withNavigation(messages, navigation, isAccount) {
+  const list = (messages || []).map((message) => ({ ...message }));
+  const links = safeNavigationLinks(navigation, isAccount);
+  const lastAssistant = [...list].reverse().find((message) => message.role === 'assistant');
+  if (lastAssistant && links.length > 0) lastAssistant.links = links;
+  return list;
+}
+
+function WidgetMessage({ message, t, isAccount }) {
   const isUser = message.role === 'user';
+  const links = !isUser ? safeNavigationLinks(message.links, isAccount) : [];
+  const linkClass =
+    'inline-flex min-h-tap items-center rounded-lg border border-placa-200 bg-placa-50 px-2.5 py-1 text-xs font-semibold text-placa-800 hover:bg-placa-100';
   return (
     <li className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
       <div
@@ -40,6 +60,26 @@ function WidgetMessage({ message, t }) {
           {isUser ? t('assistant.you') : t('assistant.assistantName')}
         </p>
         <p className="mt-1 whitespace-pre-wrap break-words">{message.content}</p>
+        {!isUser && links.length > 0 && (
+          <div className="mt-2 border-t border-slate-100 pt-2">
+            <p className="text-[0.65rem] font-semibold uppercase tracking-wide text-slate-500">
+              {t('assistant.suggestedPages')}
+            </p>
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {links.map((link) =>
+                isAccount ? (
+                  <Link key={link.path} to={link.path} className={linkClass}>
+                    {link.label}
+                  </Link>
+                ) : (
+                  <a key={link.path} href={link.path} className={linkClass}>
+                    {link.label}
+                  </a>
+                )
+              )}
+            </div>
+          </div>
+        )}
         {!isUser && (
           <p className="mt-2 border-t border-slate-100 pt-1 text-[0.65rem] leading-relaxed text-slate-500">
             {t('assistant.generatedNotice')}
@@ -62,6 +102,7 @@ function WidgetMessage({ message, t }) {
 export default function AssistantWidget() {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
+  const location = useLocation();
   const panelId = useId();
   const titleId = `${panelId}-title`;
 
@@ -188,13 +229,18 @@ export default function AssistantWidget() {
           ...(conversationId ? { conversation_id: conversationId } : {}),
           message: text,
           language,
+          ...(location.pathname && location.pathname !== '/'
+            ? { current_path: location.pathname }
+            : {}),
         });
 
         if (result?.conversation?.id) setConversationId(result.conversation.id);
-        const nextMessages = (result?.messages || []).map((message, index) => ({
-          ...message,
-          id: message.id || `account-${Date.now()}-${index}`,
-        }));
+        const nextMessages = withNavigation(result?.messages, result?.navigation, true).map(
+          (message, index) => ({
+            ...message,
+            id: message.id || `account-${Date.now()}-${index}`,
+          })
+        );
         setMessages((current) => [
           ...current.filter((message) => message.id !== pendingId),
           ...nextMessages,
@@ -205,7 +251,11 @@ export default function AssistantWidget() {
           language,
           history,
         });
-        const nextMessages = (result?.messages || []).map((message, index) => ({
+        const nextMessages = withNavigation(
+          result?.messages,
+          result?.navigation,
+          false
+        ).map((message, index) => ({
           ...message,
           id: message.id || `public-${Date.now()}-${index}`,
         }));
@@ -305,7 +355,12 @@ export default function AssistantWidget() {
             ) : (
               <ol className="space-y-2" aria-live="polite">
                 {messages.map((message) => (
-                  <WidgetMessage key={message.id} message={message} t={t} />
+                  <WidgetMessage
+                    key={message.id}
+                    message={message}
+                    t={t}
+                    isAccount={isAccount}
+                  />
                 ))}
               </ol>
             )}

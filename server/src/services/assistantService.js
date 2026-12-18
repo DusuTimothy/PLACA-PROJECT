@@ -5,9 +5,11 @@
  *
  * Privacy boundary:
  * - Only the signed-in user's own conversation messages are read.
- * - The Gemini prompt is built from those messages plus a fixed public system
- *   instruction. Name, email, role, organization, LGA and every programme
- *   record stay in PLACA.
+ * - The Gemini prompt is built from those messages, a fixed server system
+ *   instruction and the navigation entries allowed for the user's role.
+ *   Name, email, raw role, organization, LGA and every programme record stay
+ *   in PLACA.
+ * - Public chat is stateless and receives only public website sections.
  * - Chat rows are excluded from audit hooks so private text is not duplicated
  *   into the audit log.
  *
@@ -23,12 +25,18 @@ const {
 } = require('../models');
 const env = require('../config/env');
 const logger = require('../config/logger');
+const {
+  buildAccountNavigation,
+  buildPublicNavigation,
+  allAccountPaths,
+} = require('../config/assistantNavigation');
 const AppError = require('../utils/AppError');
 const { getPagination, buildPaginationMeta } = require('../utils/pagination');
 
 const SYSTEM_PROMPT = [
   'You are the PLACA assistant inside the Plateau State Agency for the Control of AIDS staff platform.',
   'Answer general questions about HIV and AIDS, public health, coordination, reporting good practice, and how staff can use the PLACA platform.',
+  'You may help the signed-in user find their way around the platform, but only using the server-provided navigation entries listed below. Never invent pages, paths, roles, or permissions. When you refer to a page or process, use only the exact page titles and paths from that list and include the path so the app can show a link. If the user asks for a page that is not in the list, say it is not available to their account and suggest the Help page or contacting a PLACA officer. You cannot open pages or perform actions for the user; these entries are guidance only and the platform still enforces access.',
   'You cannot see or change any account, organization, LGA, report, workplan, funding, support request, document, notification, or other platform record. Never claim that you can. If a question depends on a specific record, tell the user to open the relevant PLACA page or contact a PLACA officer.',
   'Never ask for or repeat names, phone numbers, email addresses, home addresses, HIV status, test results, or other personal information. If the user shares such details, do not echo them; remind the user not to share personal data.',
   'Do not invent platform figures, policy, deadlines, or legal requirements. If you are unsure, say so and recommend checking with PLACA or a qualified health worker.',
@@ -40,7 +48,8 @@ const SYSTEM_PROMPT = [
 const PUBLIC_SYSTEM_PROMPT = [
   'You are the PLACA assistant on the public website of the Plateau State Agency for the Control of AIDS.',
   'You are speaking to an anonymous visitor. You cannot see any account, organization, LGA, report, workplan, funding, support request, document, notification, or other private platform record. The visitor is not signed in and this conversation is not saved.',
-  'Answer only general questions about HIV and AIDS, public health, the published PLACA results, and how partners report. Do not repeat or ask for names, phone numbers, email addresses, home addresses, HIV status, test results, or other personal information.',
+  'Answer general enquiries about HIV and AIDS, public health, the published PLACA results, and how reporting works. You may help the visitor find sections of the public website using only the public navigation entries listed below. Never mention, describe, or link to staff dashboards, internal application pages, admin pages, account tools, or private records, even if the visitor asks. Do not reveal or guess internal URLs. If a visitor asks for staff tools or internal pages, say that staff and partners must sign in with an authorised account and direct them to the PLACA secretariat; do not describe the internal pages. The visitor cannot access staff pages through this chat.',
+  'Do not repeat or ask for names, phone numbers, email addresses, home addresses, HIV status, test results, or other personal information.',
   'Do not invent figures, policy, deadlines, or legal requirements. If you are unsure, say so and recommend contacting the PLACA secretariat or a qualified health worker.',
   'Do not give a medical diagnosis or personal treatment instructions. Encourage the visitor to seek care from a qualified health worker for individual medical concerns.',
   'Answers are general guidance, not guaranteed, official, or authoritative. Keep them short, practical, and clearly worded for a non-technical audience.',
@@ -54,12 +63,60 @@ function languageName(language) {
   return LANGUAGE_NAMES[language] || LANGUAGE_NAMES.en;
 }
 
-function systemInstruction(language, audience = 'account') {
-  const prompt = audience === 'public' ? PUBLIC_SYSTEM_PROMPT : SYSTEM_PROMPT;
-  return [
+function formatNavigation(navigation) {
+  return navigation
+    .map((entry) => `- ${entry.label} (${entry.path}): ${entry.description}`)
+    .join('\n');
+}
+
+function currentNavigationEntry(navigation, currentPath) {
+  if (typeof currentPath !== 'string') return null;
+  const trimmed = currentPath.trim().slice(0, 200);
+  if (!trimmed) return null;
+
+  let path = trimmed.split(/[?#]/)[0];
+  if (path === '/app') path = '/';
+  else if (path.startsWith('/app/')) path = path.slice(4);
+  if (!path.startsWith('/')) return null;
+
+  return (
+    navigation.find(
+      (entry) =>
+        entry.path === path ||
+        (entry.path !== '/' && path.startsWith(`${entry.path}/`))
+    ) || null
+  );
+}
+
+function systemInstruction(language, audience = 'account', navigation = [], currentPath = null) {
+  const isPublic = audience === 'public';
+  const prompt = isPublic ? PUBLIC_SYSTEM_PROMPT : SYSTEM_PROMPT;
+  const lines = [
     prompt,
     `Reply in ${languageName(language)}. If the user writes in another language, still reply in ${languageName(language)} unless they explicitly ask to switch.`,
-  ].join(' ');
+  ];
+
+  if (isPublic) {
+    if (navigation.length > 0) {
+      lines.push(
+        `Public website sections you may mention (use only these exact paths):\n${formatNavigation(navigation)}`
+      );
+    }
+  } else {
+    const current = currentNavigationEntry(navigation, currentPath);
+    if (current) {
+      lines.push(`The user is currently on the ${current.label} page (${current.path}).`);
+    }
+    if (navigation.length > 0) {
+      lines.push(
+        `Allowed navigation entries for this user (server-filtered):\n${formatNavigation(navigation)}`
+      );
+    } else {
+      lines.push('No platform navigation entries are available for this user.');
+    }
+  }
+
+  return lines.join('\n\n');
 }
 
 function plain(instance) {
@@ -131,9 +188,18 @@ function toGeminiContents(history, message) {
  * Build the exact JSON body sent to Gemini. Kept separate so tests can assert
  * that only conversation text leaves the server.
  */
-function buildGeminiPayload({ history, message, language, audience = 'account' }) {
+function buildGeminiPayload({
+  history,
+  message,
+  language,
+  audience = 'account',
+  navigation = [],
+  currentPath = null,
+}) {
   return {
-    systemInstruction: { parts: [{ text: systemInstruction(language, audience) }] },
+    systemInstruction: {
+      parts: [{ text: systemInstruction(language, audience, navigation, currentPath) }],
+    },
     contents: toGeminiContents(history, message),
     generationConfig: {
       temperature: 0.4,
@@ -141,6 +207,91 @@ function buildGeminiPayload({ history, message, language, audience = 'account' }
       maxOutputTokens: 700,
     },
   };
+}
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function pathMentionPattern(path) {
+  return new RegExp(
+    `(?<![\\w-])(?:https?:\\/\\/[^\\s/]+)?${escapeRegExp(path)}(?:\\/[\\w\\-./?=&%~#]*)?(?![\\w-])`,
+    'gi'
+  );
+}
+
+function pathIsMentioned(text, path) {
+  const candidates = path.startsWith('/#') ? [path, path.slice(1)] : [path];
+  return candidates.some((candidate) =>
+    new RegExp(`(?<![\\w-])${escapeRegExp(candidate)}(?![\\w-])`).test(text)
+  );
+}
+
+/**
+ * Remove any internal path that the current actor is not allowed to see, then
+ * return clickable suggestions from the server-filtered list only. This is a
+ * last line of defence: the model is already given only allowed entries, and
+ * the real access checks stay on the routes and API.
+ */
+function filterReplyNavigation({ text, audience, navigation }) {
+  const allowedPaths = new Set(navigation.map((entry) => entry.path));
+  const forbidden = allAccountPaths().filter((path) => !allowedPaths.has(path));
+  if (audience === 'public') forbidden.push('/app');
+
+  // Protect mentions of allowed pages first so the generic path cleanup below
+  // only removes routes the caller cannot use. Placeholders use NUL bytes so
+  // they cannot collide with normal answer text.
+  const placeholders = [];
+  let clean = String(text || '');
+  for (const entry of navigation) {
+    const variants = entry.path.startsWith('/#')
+      ? [entry.path, entry.path.slice(1)]
+      : [entry.path];
+    for (const variant of variants) {
+      const pattern = new RegExp(
+        `(?<![\\w/-])${escapeRegExp(variant)}\\/?(?![\\w/-])`,
+        'g'
+      );
+      clean = clean.replace(pattern, (match) => {
+        const token = `\u0000${placeholders.length}\u0000`;
+        placeholders.push(match);
+        return token;
+      });
+    }
+  }
+
+  const sorted = [...new Set(forbidden)].sort((a, b) => b.length - a.length);
+  for (const path of sorted) {
+    clean = clean.replace(pathMentionPattern(path), '');
+  }
+
+  // The model may invent an internal path that is not in the catalog, or a
+  // visitor may try to make it guess one. Remove any remaining leading-slash
+  // route token; ordinary prose such as "HIV/AIDS" or "and/or" is unaffected.
+  clean = clean.replace(
+    /(?<![\w/-])\/(?!\/)[A-Za-z0-9_#][\w\-./?=&%~#]*/g,
+    ''
+  );
+
+  clean = clean
+    .replace(/[ \t]+([.,;!?])/g, '$1')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/\u0000(\d+)\u0000/g, (_, index) => placeholders[Number(index)])
+    .trim();
+
+  if (!clean) {
+    clean =
+      audience === 'public'
+        ? 'I can only help with public PLACA information and the public website sections.'
+        : 'I can only help with the pages available to this account.';
+  }
+
+  const links = navigation
+    .filter((entry) => pathIsMentioned(clean, entry.path))
+    .map((entry) => ({ path: entry.path, label: entry.label }));
+
+  return { text: clean, navigation: links };
 }
 
 function extractReply(data) {
@@ -171,7 +322,14 @@ function extractReply(data) {
   return text;
 }
 
-async function generateReply({ history, message, language, audience = 'account' }) {
+async function generateReply({
+  history,
+  message,
+  language,
+  audience = 'account',
+  navigation = [],
+  currentPath = null,
+}) {
   if (!env.GEMINI_API_KEY) {
     throw new AppError(
       503,
@@ -188,7 +346,14 @@ async function generateReply({ history, message, language, audience = 'account' 
   try {
     const { data } = await axios.post(
       url,
-      buildGeminiPayload({ history: recent, message, language, audience }),
+      buildGeminiPayload({
+        history: recent,
+        message,
+        language,
+        audience,
+        navigation,
+        currentPath,
+      }),
       {
         headers: {
           'Content-Type': 'application/json',
@@ -197,7 +362,8 @@ async function generateReply({ history, message, language, audience = 'account' 
         timeout: env.GEMINI_TIMEOUT_MS,
       }
     );
-    return extractReply(data);
+    const reply = extractReply(data);
+    return filterReplyNavigation({ text: reply, audience, navigation });
   } catch (error) {
     if (error instanceof AppError) throw error;
 
@@ -314,26 +480,30 @@ function sanitizePublicHistory(history) {
 async function sendPublicMessage(input) {
   const language = input.language || 'en';
   const history = sanitizePublicHistory(input.history);
+  const navigation = buildPublicNavigation(language);
   const reply = await generateReply({
     history,
     message: input.message,
     language,
     audience: 'public',
+    navigation,
   });
 
   return {
     messages: [
       {
         role: 'assistant',
-        content: reply,
+        content: reply.text,
         created_at: new Date().toISOString(),
       },
     ],
+    navigation: reply.navigation,
   };
 }
 
 async function sendMessage(actor, input) {
   const language = input.language || actor.language || 'en';
+  const navigation = buildAccountNavigation(actor.role, language);
   let conversation = null;
   let history = [];
 
@@ -352,6 +522,8 @@ async function sendMessage(actor, input) {
     history,
     message: input.message,
     language,
+    navigation,
+    currentPath: input.current_path,
   });
 
   const now = new Date();
@@ -386,7 +558,7 @@ async function sendMessage(actor, input) {
       {
         conversation_id: active.id,
         role: 'assistant',
-        content: reply,
+        content: reply.text,
       },
       { transaction }
     );
@@ -397,6 +569,7 @@ async function sendMessage(actor, input) {
   return {
     conversation: serializeConversation(saved.active),
     messages: [serializeMessage(saved.userMessage), serializeMessage(saved.assistantMessage)],
+    navigation: reply.navigation,
   };
 }
 
@@ -408,6 +581,7 @@ module.exports = {
   toGeminiContents,
   buildGeminiPayload,
   extractReply,
+  filterReplyNavigation,
   sanitizePublicHistory,
   listConversations,
   getConversation,

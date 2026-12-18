@@ -164,9 +164,14 @@ production preflight warns when the key is missing.
 
 Privacy and safety:
 
-- Signed-in chat sends only the user's own conversation text and a fixed public
-  system instruction to Gemini. Name, email, role, organization, LGA, tokens and
-  all programme records stay in PLACA.
+- Signed-in chat sends only the user's own conversation text, a fixed system
+  instruction and the navigation pages allowed for that account's role to
+  Gemini. Name, email, organization, LGA, tokens and all programme records stay
+  in PLACA. The menu is filtered on the server; the model never decides access.
+- Signed-in staff can ask how to navigate the platform and get validated links
+  to pages their role can open. Public visitors can ask enquiry questions and
+  get only public website sections; staff dashboards and internal routes are
+  filtered out of public prompts and replies.
 - Public chat is stateless. The browser may send at most six recent turns; the
   server sanitizes them, stores nothing and cannot read private records.
 - The server rebuilds signed-in history from `chat_messages`; the browser cannot

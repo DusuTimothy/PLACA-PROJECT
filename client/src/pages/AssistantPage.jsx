@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import AppShell from '../components/layout/AppShell';
 import Alert from '../components/ui/Alert';
@@ -29,8 +30,21 @@ function voiceErrorMessage(code, t) {
   }
 }
 
+function safeAccountLinks(links) {
+  if (!Array.isArray(links)) return [];
+  return links.filter(
+    (link) =>
+      link &&
+      typeof link.path === 'string' &&
+      typeof link.label === 'string' &&
+      link.path.startsWith('/') &&
+      !link.path.startsWith('//')
+  );
+}
+
 function MessageBubble({ message, t, language }) {
   const isUser = message.role === 'user';
+  const links = !isUser ? safeAccountLinks(message.links) : [];
   return (
     <li className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
       <div
@@ -47,6 +61,24 @@ function MessageBubble({ message, t, language }) {
         <p className="mt-2 whitespace-pre-wrap break-words text-base leading-relaxed">
           {message.content}
         </p>
+        {!isUser && links.length > 0 && (
+          <div className="mt-3 border-t border-slate-100 pt-2">
+            <p className="text-[0.7rem] font-semibold uppercase tracking-wide text-slate-500">
+              {t('assistant.suggestedPages')}
+            </p>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {links.map((link) => (
+                <Link
+                  key={link.path}
+                  to={link.path}
+                  className="inline-flex min-h-tap items-center rounded-lg border border-placa-200 bg-placa-50 px-2.5 py-1 text-xs font-semibold text-placa-800 hover:bg-placa-100"
+                >
+                  {link.label}
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
         {!isUser && (
           <p className="mt-3 border-t border-slate-100 pt-2 text-xs leading-relaxed text-slate-500">
             {t('assistant.generatedNotice')}
@@ -59,6 +91,7 @@ function MessageBubble({ message, t, language }) {
 
 export default function AssistantPage() {
   const { t, i18n } = useTranslation();
+  const location = useLocation();
   const language = i18n.language === 'ha' ? 'ha' : 'en';
 
   const [conversations, setConversations] = useState([]);
@@ -79,6 +112,13 @@ export default function AssistantPage() {
 
   const endRef = useRef(null);
   const recognitionRef = useRef(null);
+
+  // Keep the latest translator in a ref so a language switch does not refetch
+  // the conversation list and interrupt the screen with a loading message.
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
 
   // SpeechRecognition is a powerful feature: browsers only expose it on HTTPS
   // or localhost. Plain HTTP on a LAN address or server IP cannot use the mic.
@@ -103,7 +143,7 @@ export default function AssistantPage() {
         if (active) setConversations(result?.data || []);
       })
       .catch((loadError) => {
-        if (active) setListError(errorMessage(loadError, t));
+        if (active) setListError(errorMessage(loadError, tRef.current));
       })
       .finally(() => {
         if (active) setLoadingList(false);
@@ -112,7 +152,7 @@ export default function AssistantPage() {
     return () => {
       active = false;
     };
-  }, [t]);
+  }, []);
 
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
@@ -296,9 +336,15 @@ export default function AssistantPage() {
         ...(conversation?.id ? { conversation_id: conversation.id } : {}),
         message: text,
         language,
+        current_path: location.pathname,
       });
 
-      const newMessages = result?.messages || [];
+      const links = safeAccountLinks(result?.navigation);
+      const newMessages = (result?.messages || []).map((message) => ({ ...message }));
+      const lastAssistant = [...newMessages]
+        .reverse()
+        .find((message) => message.role === 'assistant');
+      if (lastAssistant && links.length > 0) lastAssistant.links = links;
       if (result?.conversation) {
         setConversation(result.conversation);
         setConversations((current) => [

@@ -1396,6 +1396,46 @@ tbody tr:hover {
   overflow-wrap: anywhere;
 }
 
+.placa-assistant-suggestions {
+  margin-top: 0.45rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--line);
+}
+
+.placa-assistant-suggestions-label {
+  margin: 0;
+  color: var(--slate-500);
+  font-size: 0.63rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.placa-assistant-suggestion-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.3rem;
+}
+
+.placa-assistant-suggestion {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0.25rem 0.55rem;
+  border: 1px solid var(--green-200);
+  border-radius: 0.55rem;
+  background: var(--green-50);
+  color: var(--green-800);
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.placa-assistant-suggestion:hover {
+  background: var(--green-100);
+}
+
 .placa-assistant-generated {
   margin: 0.4rem 0 0;
   padding-top: 0.3rem;
